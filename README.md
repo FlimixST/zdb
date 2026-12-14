@@ -9,7 +9,7 @@ with delta records for partial `patch()` updates and automatic group commit
 across concurrent writers. Checkpoints stream an atomic snapshot (`snapshot.zdb`)
 through a 64 KiB buffer without blocking writers.
 
-Requires **Zig 0.17.1**.
+Requires **Zig 0.17.1**. Built for and used in production by [setup.moe](https://setup.moe).
 
 ## Highlights
 
@@ -297,7 +297,9 @@ Sample numbers from `zig build bench -Doptimize=ReleaseFast`
 | `mixed` (4T, 95% read, file) | 16.5k/s | 465 ns | 5.78 ms | 0.41 | group commit + RCU |
 | `read` under write contention | 6.00M/s | 131 ns | 457 ns | 0.00 | during sync writes + checkpoint |
 
-See [TESTING.md](TESTING.md) for details on all test suites and benchmark flags.
+See [API.md](API.md) for the full Zig API, storage contract, admin socket
+protocol, and CLI reference, and [TESTING.md](TESTING.md) for all test suites
+and benchmark flags.
 
 ## License
 
