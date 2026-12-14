@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Check formatting
+        run: zig fmt --check src cli tests bench build.zig
+
+      - name: Build CLI
+        run: zig build cli
+
+      - name: Run all tests (Debug)
+        run: zig build test-all --summary all
+
+      - name: Run all tests (ReleaseSafe)
+        run: zig build test-all -Doptimize=ReleaseSafe --summary all
+
+      - name: Smoke-test benchmarks
+        run: zig build bench -Doptimize=ReleaseFast -- memory --records 200 --operations 50
