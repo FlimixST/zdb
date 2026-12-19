@@ -330,16 +330,25 @@ pub fn AdminSocket(comptime DbType: type) type {
             if (!dry_run) {
                 tx.table(name).put(updated) catch |err| {
                     const code: u8 = if (err == error.UniqueViolation) 4 else 1;
-                    try w.print("{{\"ok\":false,\"error\":\"{s}\",\"code\":{d}}}\n", .{ @errorName(err), code });
+                    try w.print(
+                        "{{\"ok\":false,\"error\":\"{s}\",\"code\":{d}}}\n",
+                        .{ @errorName(err), code },
+                    );
                     return;
                 };
+            }
+
+            // Format before commit while untouched slices in updated still point to existing.
+            const response = try arena.allocator().print(
+                "{{\"ok\":true,\"data\":{{\"ok\":true,\"dry_run\":{any},\"doc\":{f}}}}}\n",
+                .{ dry_run, std.json.fmt(updated, .{}) },
+            );
+
+            if (!dry_run) {
                 try tx.commit();
             }
 
-            try w.print("{{\"ok\":true,\"data\":{{\"ok\":true,\"dry_run\":{any},\"doc\":{f}}}}}\n", .{
-                dry_run,
-                std.json.fmt(updated, .{}),
-            });
+            try w.writeAll(response);
         }
 
         fn handleDelete(self: *Self, comptime name: DbType.Name, obj: std.json.ObjectMap, w: anytype) !void {

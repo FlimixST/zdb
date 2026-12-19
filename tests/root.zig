@@ -459,6 +459,7 @@ test "live AdminSocket mutates running db with instant MVCC visibility and uniqu
         const resp = try sendReq(io, sock_path, "{\"cmd\":\"patch\",\"table\":\"users\",\"pk\":\"1\",\"delta\":{\"role\":\"admin\",\"likes\":999}}");
         defer testing.allocator.free(resp);
         try testing.expect(std.mem.indexOf(u8, resp, "\"ok\":true") != null);
+        try testing.expect(std.mem.indexOf(u8, resp, "\"slug\":\"alice\"") != null);
     }
 
     // 2. Server's live MVCC read sees the change immediately without restart.
@@ -476,4 +477,66 @@ test "live AdminSocket mutates running db with instant MVCC visibility and uniqu
         defer testing.allocator.free(resp);
         try testing.expect(std.mem.indexOf(u8, resp, "\"UniqueViolation\"") != null);
     }
+}
+
+test "AdminSocket patch preserves untouched nested slices after immediate reclamation" {
+    const Entry = struct {
+        id: u64,
+        name: []const u8,
+        tags: []const []const u8 = &.{},
+        likes: u32 = 0,
+    };
+    const NestedSchema = struct {
+        entries: zdb.Table(Entry, .{}),
+    };
+    const SingleDb = zdb.Db(NestedSchema, .{
+        .storage = zdb.MemoryStorage,
+        .concurrency = .single,
+    });
+
+    var threaded: std.Io.Threaded = .init(testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var storage: zdb.MemoryStorage = .init(testing.allocator, .{});
+    defer storage.deinit();
+
+    var db = try SingleDb.open({}, testing.allocator, &storage, .{});
+    defer db.deinit();
+
+    try db.table(.entries).put(.{
+        .id = 1,
+        .name = "alpha",
+        .tags = &.{ "one", "two" },
+        .likes = 1,
+    });
+
+    const sock_path = ".zig-cache/zdb-patch-uaf-test.sock";
+    var admin = try zdb.AdminSocket(SingleDb).open(io, testing.allocator, &db, sock_path);
+    defer admin.close();
+
+    var server_thread = try std.Thread.spawn(.{}, zdb.AdminSocket(SingleDb).serve, .{&admin});
+    defer {
+        admin.requestStop();
+        server_thread.join();
+    }
+
+    const addr = try std.Io.net.UnixAddress.init(sock_path);
+    const stream = try addr.connect(io);
+    defer stream.close(io);
+
+    var wbuf: [1024]u8 = undefined;
+    var rbuf: [4096]u8 = undefined;
+    var sw = stream.writer(io, &wbuf);
+    var sr = stream.reader(io, &rbuf);
+    try sw.interface.writeAll(
+        "{\"cmd\":\"patch\",\"table\":\"entries\",\"pk\":\"1\",\"delta\":{\"likes\":42}}\n",
+    );
+    try sw.interface.flush();
+
+    const resp = (try sr.interface.takeDelimiter('\n')).?;
+    try testing.expect(std.mem.indexOf(u8, resp, "\"ok\":true") != null);
+    try testing.expect(std.mem.indexOf(u8, resp, "\"name\":\"alpha\"") != null);
+    try testing.expect(std.mem.indexOf(u8, resp, "\"tags\":[\"one\",\"two\"]") != null);
+    try testing.expect(std.mem.indexOf(u8, resp, "\"likes\":42") != null);
 }
